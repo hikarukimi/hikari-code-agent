@@ -3,6 +3,10 @@ use thiserror::Error;
 /// LLM 调用过程中的错误。
 #[derive(Debug, Error)]
 pub enum LlmError {
+    /// 网络/传输层失败（连接、超时、TLS 等）。
+    #[error("http error: {0}")]
+    Http(#[from] reqwest::Error),
+
     /// API 返回非 2xx 状态。
     #[error("API error: status {status}, body: {body}")]
     Api { status: u16, body: String },
