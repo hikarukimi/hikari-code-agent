@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use crate::error::ToolError;
 
 pub mod file;
+mod utils;
 
 /// Agent 可调用的一个能力单元。
 ///
