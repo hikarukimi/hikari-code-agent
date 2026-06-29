@@ -1,6 +1,6 @@
 use std::env;
 
-use hikari_agent::llm::AnthropicClient;
+use hikari_agent::llm::{AnthropicClient, LlmClient};
 use hikari_agent::schema::{Message, Role};
 
 #[tokio::main]

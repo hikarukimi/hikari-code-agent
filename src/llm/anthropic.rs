@@ -235,11 +235,13 @@ impl AnthropicClient {
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
+}
 
+impl crate::llm::LlmClient for AnthropicClient {
     /// 调用模型生成一次回复。
     ///
     /// `tools` 为已转换成 Anthropic 格式的工具 schema 列表。
-    pub async fn generate(
+    async fn generate(
         &self,
         messages: &[Message],
         tools: &[serde_json::Value],

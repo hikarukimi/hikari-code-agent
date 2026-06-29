@@ -54,3 +54,18 @@ pub enum ConfigError {
     #[error("missing api_key in config")]
     MissingApiKey,
 }
+
+/// Agent 主循环错误。
+///
+/// 工具执行失败不在此列——它被折成 `"Error: ..."` 文本回填进 messages 走 `Ok`，
+/// 让模型自我修正。这里只收两类**真正不可恢复**的情况。
+#[derive(Debug, Error)]
+pub enum AgentError {
+    /// LLM 调用失败（网络/API/解码），由 `?` 从 [`LlmError`] 升格。
+    #[error("LLM 调用失败: {0}")]
+    Llm(#[from] LlmError),
+
+    /// 达到 max_steps 仍未收敛。用类型区分"未完成"与正常答复。
+    #[error("达到 max_steps ({max_steps}) 仍未收敛")]
+    MaxSteps { max_steps: usize },
+}
