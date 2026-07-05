@@ -1,24 +1,48 @@
-//! LLM 客户端层。
-//!
-//! [`LlmClient`] trait 抽出 Agent 唯一依赖的 `generate` 能力。Agent 以泛型
-//! `Agent<C: LlmClient>` 静态分发持有它
-
 use std::future::Future;
 
 use crate::error::LlmError;
 use crate::schema::{LlmResponse, Message};
+use crate::tools::Tool;
 
 pub mod anthropic;
+pub mod openai;
 
 pub use anthropic::AnthropicClient;
+pub use openai::OpenAiClient;
 
-/// Agent 依赖的 LLM 能力：给定消息历史与工具 schema，生成一次回复。
-///
-/// 返回 future 显式约束 `+ Send`，以便 Agent 的 `run` 在多线程 tokio 运行时下 await。
+/// Agent 依赖的 LLM 能力：给定消息历史与工具列表，生成一次回复。
+
 pub trait LlmClient: Send + Sync {
     fn generate(
         &self,
         messages: &[Message],
-        tools: &[serde_json::Value],
+        tools: &[&dyn Tool],
     ) -> impl Future<Output = Result<LlmResponse, LlmError>> + Send;
+}
+pub enum AnyClient {
+    Anthropic(AnthropicClient),
+    OpenAi(OpenAiClient),
+}
+
+impl AnyClient {
+    /// 暴露底层 client 的端点（供启动横幅打印）。
+    pub fn endpoint(&self) -> &str {
+        match self {
+            AnyClient::Anthropic(c) => c.endpoint(),
+            AnyClient::OpenAi(c) => c.endpoint(),
+        }
+    }
+}
+
+impl LlmClient for AnyClient {
+    async fn generate(
+        &self,
+        messages: &[Message],
+        tools: &[&dyn Tool],
+    ) -> Result<LlmResponse, LlmError> {
+        match self {
+            AnyClient::Anthropic(c) => c.generate(messages, tools).await,
+            AnyClient::OpenAi(c) => c.generate(messages, tools).await,
+        }
+    }
 }

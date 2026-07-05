@@ -11,6 +11,7 @@ use crate::error::LlmError;
 use crate::schema::{
     Content, ContentBlock, FunctionCall, LlmResponse, Message, Role, TokenUsage, ToolCall,
 };
+use crate::tools::Tool;
 
 /// 需要自动补后缀的 MiniMax 域名。
 const MINIMAX_DOMAINS: [&str; 2] = ["api.minimax.io", "api.minimaxi.com"];
@@ -34,6 +35,22 @@ pub fn resolve_base_url(api_base: &str) -> String {
     } else {
         trimmed.to_string()
     }
+}
+
+/// 把工具列表格式化成 Anthropic 的工具 wire 格式。
+///
+/// Anthropic 把参数 schema 放在 `input_schema` 字段。协议知识锁在此处
+fn format_tools(tools: &[&dyn Tool]) -> Vec<serde_json::Value> {
+    tools
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "name": t.name(),
+                "description": t.description(),
+                "input_schema": t.parameters(),
+            })
+        })
+        .collect()
 }
 
 /// 发往 Anthropic API 的一条消息（仅 user / assistant 两种 role）。
@@ -240,11 +257,10 @@ impl AnthropicClient {
 impl crate::llm::LlmClient for AnthropicClient {
     /// 调用模型生成一次回复。
     ///
-    /// `tools` 为已转换成 Anthropic 格式的工具 schema 列表。
     async fn generate(
         &self,
         messages: &[Message],
-        tools: &[serde_json::Value],
+        tools: &[&dyn Tool],
     ) -> Result<LlmResponse, LlmError> {
         let (system, api_messages) = convert_messages(messages);
         let body = AnthropicRequest {
@@ -252,7 +268,7 @@ impl crate::llm::LlmClient for AnthropicClient {
             max_tokens: self.max_tokens,
             system,
             messages: api_messages,
-            tools: tools.to_vec(),
+            tools: format_tools(tools),
         };
 
         let resp = self
@@ -283,7 +299,33 @@ impl crate::llm::LlmClient for AnthropicClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ToolError;
     use crate::schema::Content;
+
+    struct DummyTool;
+    #[async_trait::async_trait]
+    impl crate::tools::Tool for DummyTool {
+        fn name(&self) -> &str { "read_file" }
+        fn description(&self) -> &str { "读文件" }
+        fn parameters(&self) -> serde_json::Value {
+            serde_json::json!({ "type": "object" })
+        }
+        async fn execute(&self, _: serde_json::Value) -> Result<String, ToolError> {
+            Ok(String::new())
+        }
+    }
+
+    /// format_tools 应从 &dyn Tool 产出 Anthropic 的 input_schema 形态。
+    #[test]
+    fn format_tools_uses_input_schema_field() {
+        let dummy = DummyTool;
+        let tools: Vec<&dyn crate::tools::Tool> = vec![&dummy];
+        let out = format_tools(&tools);
+        assert_eq!(out[0]["name"], "read_file");
+        assert_eq!(out[0]["description"], "读文件");
+        assert_eq!(out[0]["input_schema"]["type"], "object");
+        assert!(out[0].get("function").is_none());
+    }
 
     #[test]
     fn base_url_minimax_global_gets_anthropic_suffix() {

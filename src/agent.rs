@@ -7,7 +7,7 @@
 use crate::error::{AgentError, ToolError};
 use crate::llm::LlmClient;
 use crate::schema::{Content, Message, Role, ToolCall};
-use crate::tools::ToolRegistry;
+use crate::tools::{Tool, ToolRegistry};
 
 /// 单个 Agent：持有依赖与消息历史，驱动主循环。
 pub struct Agent<C: LlmClient> {
@@ -52,9 +52,9 @@ impl<C: LlmClient> Agent<C> {
     ///
     /// 工具执行失败**不**中断循环：折成 `"Error: ..."` 回填 messages 让模型自我修正。
     pub async fn run(&mut self) -> Result<String, AgentError> {
+        let tool_refs: Vec<&dyn Tool> = self.tools.iter().collect();
         for _ in 0..self.max_steps {
-            let schemas = self.tools.anthropic_schemas();
-            let resp = self.client.generate(&self.messages, &schemas).await?;
+            let resp = self.client.generate(&self.messages, &tool_refs).await?;
 
             // 先落 assistant 消息：thinking 必须跨轮回传，否则推理链断裂。
             self.messages.push(Message {
@@ -136,7 +136,7 @@ mod tests {
         async fn generate(
             &self,
             _messages: &[Message],
-            _tools: &[serde_json::Value],
+            _tools: &[&dyn Tool],
         ) -> Result<LlmResponse, LlmError> {
             let resp = self
                 .script
@@ -313,7 +313,7 @@ mod tests {
             async fn generate(
                 &self,
                 _m: &[Message],
-                _t: &[serde_json::Value],
+                _t: &[&dyn Tool],
             ) -> Result<LlmResponse, LlmError> {
                 Err(LlmError::Api {
                     status: 500,
